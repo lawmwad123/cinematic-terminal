@@ -1,0 +1,129 @@
+#!/bin/bash
+# All-in-one installer for "Cinematic" Hollywood Terminal
+
+# Check for dependencies
+for cmd in bash play; do
+    if ! command -v $cmd &>/dev/null; then
+        echo "Please install '$cmd' first (e.g., sudo apt install sox bash)"
+        exit 1
+    fi
+done
+
+# Paths
+INSTALL_DIR="/usr/local/bin"
+SHARE_DIR="/usr/local/share/cinematic"
+SOUND_DIR="$SHARE_DIR/sounds"
+
+# Create directories
+sudo mkdir -p "$SHARE_DIR"
+sudo mkdir -p "$SOUND_DIR"
+
+# Copy default sounds from current directory's "sounds" folder
+if [ ! -d "./sounds" ]; then
+    echo "You need to have a 'sounds' folder next to this installer with click.wav, success.wav, error.wav, progres.wav"
+    exit 1
+fi
+sudo cp ./sounds/* "$SOUND_DIR/"
+
+# Write the cinematic script
+sudo tee "$INSTALL_DIR/cinematic" >/dev/null <<'EOF'
+#!/bin/bash
+# Cinematic: Hollywood-style terminal
+
+SOUND_DIR="/usr/local/share/cinematic/sounds"
+
+# ------------------------------
+# Play a sound safely
+# ------------------------------
+play_sound() {
+    local file="$SOUND_DIR/$1.wav"
+    if [ -f "$file" ]; then
+        ( play -q "$file" &>/dev/null ) & disown
+    fi
+}
+
+# ------------------------------
+# Success / Error sound
+# ------------------------------
+precmd() {
+    local RET=$?
+    if [ $RET -eq 0 ]; then
+        play_sound success
+    else
+        play_sound error
+    fi
+}
+
+trap 'precmd' DEBUG
+
+# ------------------------------
+# Prompt click
+# ------------------------------
+PROMPT_COMMAND='play_sound click'
+
+# ------------------------------
+# Progress ticking for long commands
+# ------------------------------
+start_progress() {
+    local pid=$1
+    while kill -0 "$pid" 2>/dev/null; do
+        play_sound progres
+        sleep 0.3
+    done
+}
+
+# ------------------------------
+# Simulated typing clicks (optional)
+# ------------------------------
+readline_clicks() {
+    while true; do
+        read -e -p "" cmd
+        for ((i=0; i<${#cmd}; i++)); do
+            play_sound click
+            sleep 0.02
+        done
+        eval "$cmd"
+    done
+}
+
+# ------------------------------
+# Launch interactive bash with cinematic hooks
+# ------------------------------
+bash --rcfile <(cat ~/.bashrc; echo "source /usr/local/share/cinematic/hooks.sh")
+EOF
+
+# Make it executable
+sudo chmod +x "$INSTALL_DIR/cinematic"
+
+# Create hooks file for interactive shells
+sudo tee "$SHARE_DIR/hooks.sh" >/dev/null <<'EOF'
+# Cinematic hooks for interactive shell
+SOUND_DIR="/usr/local/share/cinematic/sounds"
+
+# Play a sound safely
+play_sound() {
+    local file="$SOUND_DIR/$1.wav"
+    if [ -f "$file" ]; then
+        ( play -q "$file" &>/dev/null ) & disown
+    fi
+}
+
+# Success / Error
+precmd() {
+    local RET=$?
+    if [ $RET -eq 0 ]; then
+        play_sound success
+    else
+        play_sound error
+    fi
+}
+
+trap 'precmd' DEBUG
+
+# Prompt click
+PROMPT_COMMAND='play_sound click'
+EOF
+
+echo "✅ Cinematic installed!"
+echo "Run it with: cinematic"
+echo "Enjoy your Hollywood-style terminal!"
